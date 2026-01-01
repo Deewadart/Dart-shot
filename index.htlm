@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Dart Counter Cloud</title>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.15.0/firebase-database-compat.js"></script>
+    
+    <style>
+        /* Conserve le même style CSS que précédemment */
+        :root { --bg: #121212; --card: #1e1e1e; --green: #27ae60; --red: #e74c3c; --accent: #f1c40f; }
+        body { font-family: sans-serif; background: var(--bg); color: white; margin: 0; display: flex; height: 100vh; overflow: hidden; }
+        .left { flex: 1.2; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle, #2c3e50, #000); border-right: 2px solid #333; }
+        svg { width: 90%; max-width: 500px; }
+        .segment { cursor: pointer; stroke: #333; stroke-width: 0.5px; }
+        .segment:hover { stroke: white; opacity: 0.8; }
+        .right { flex: 1; padding: 20px; display: flex; flex-direction: column; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .card { background: var(--card); padding: 15px; border-radius: 10px; border: 2px solid #333; text-align: center; }
+        .active { border-color: var(--green); background: #1b3d2a; }
+        .score { font-size: 2.5rem; font-weight: bold; }
+        .controls { margin-top: auto; background: var(--card); padding: 20px; border-radius: 15px; text-align: center; }
+        button { background: #e67e22; color: white; border: none; padding: 15px; border-radius: 8px; width: 100%; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div class="left">
+        <h2 id="msg" style="color: var(--accent)">CHARGEMENT CLOUD...</h2>
+        <svg id="dartboard" viewBox="-210 -210 420 420">
+            <circle r="205" fill="#000" />
+            <g id="board-rings"></g>
+            <circle r="15" fill="#e74c3c" class="segment" onclick="recordHit(25, 'Bulle')"/>
+            <circle r="7" fill="#27ae60" class="segment" onclick="recordHit(50, 'D-Bulle')"/>
+        </svg>
+    </div>
+
+    <div class="right">
+        <div class="grid" id="scoreboard"></div>
+        <div class="controls">
+            <h3 id="p-turn">Attente du serveur...</h3>
+            <div id="t-points" style="font-size: 2rem; color: var(--accent)">0</div>
+            <button onclick="resetGame()">RÉINITIALISER LA PARTIE</button>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURATION FIREBASE ---
+        // REMPLACE CECI PAR TES INFOS FIREBASE
+        const firebaseConfig = {
+            apiKey: "AIzaSyB62L_3vPvi6MVH0sJ1XONcBb_TXya2RlY",
+  authDomain: "dart-shot.firebaseapp.com",
+  databaseURL: "https://dart-shot-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "dart-shot",
+  storageBucket: "dart-shot.firebasestorage.app",
+  messagingSenderId: "615866271978",
+  appId: "1:615866271978:web:7efd0592aa4d1b09496f93",
+  measurementId: "G-XRK4N283PS"
+        };
+        
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database().ref('game_session_1');
+
+        const segments = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+        let gameState = {
+            players: [{s:501},{s:501},{s:501},{s:501}],
+            pIdx: 0,
+            darts: 0,
+            turnPts: 0
+        };
+
+        // Écouter les changements en temps réel
+        db.on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                gameState = data;
+                updateUI();
+            } else {
+                // Si la base est vide, on l'initialise
+                db.set(gameState);
+            }
+        });
+
+        function recordHit(p, label) {
+            if (gameState.darts < 3) {
+                gameState.turnPts += p;
+                gameState.darts++;
+                // On envoie la mise à jour au Cloud
+                db.set(gameState);
+                
+                if (gameState.darts === 3) {
+                    setTimeout(nextTurn, 1000);
+                }
+            }
+        }
+
+        function nextTurn() {
+            let p = gameState.players[gameState.pIdx];
+            if (p.s - gameState.turnPts >= 0 && p.s - gameState.turnPts !== 1) {
+                p.s -= gameState.turnPts;
+            }
+            
+            gameState.turnPts = 0;
+            gameState.darts = 0;
+            gameState.pIdx = (gameState.pIdx + 1) % 4;
+            
+            db.set(gameState);
+        }
+
+        function updateUI() {
+            const board = document.getElementById('scoreboard');
+            board.innerHTML = gameState.players.map((p, i) => `
+                <div class="card ${i === gameState.pIdx ? 'active' : ''}">
+                    <div style="color:#aaa">JOUEUR ${i+1}</div>
+                    <div class="score">${p.s}</div>
+                </div>
+            `).join('');
+
+            document.getElementById('t-points').innerText = gameState.turnPts;
+            document.getElementById('p-turn').innerText = "Tour : Joueur " + (gameState.pIdx + 1);
+            document.getElementById('msg').innerText = "CLIQUEZ POUR LANCER";
+        }
+
+        function resetGame() {
+            if(confirm("Recommencer la partie pour TOUT LE MONDE ?")) {
+                db.set({
+                    players: [{s:501},{s:501},{s:501},{s:501}],
+                    pIdx: 0,
+                    darts: 0,
+                    turnPts: 0
+                });
+            }
+        }
+
+        // Dessin de la cible (identique à avant)
+        function draw() {
+            const g = document.getElementById('board-rings');
+            const step = (Math.PI * 2) / 20;
+            segments.forEach((val, i) => {
+                const angle = i * step - Math.PI / 2;
+                const path = (rIn, rOut, mult, color) => {
+                    const a1 = angle - step/2, a2 = angle + step/2;
+                    const x1 = rIn*Math.cos(a1), y1 = rIn*Math.sin(a1);
+                    const x2 = rIn*Math.cos(a2), y2 = rIn*Math.sin(a2);
+                    const x3 = rOut*Math.cos(a2), y3 = rOut*Math.sin(a2);
+                    const x4 = rOut*Math.cos(a1), y4 = rOut*Math.sin(a1);
+                    const d = `M ${x1} ${y1} A ${rIn} ${rIn} 0 0 1 ${x2} ${y2} L ${x3} ${y3} A ${rOut} ${rOut} 0 0 0 ${x4} ${y4} Z`;
+                    const el = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                    el.setAttribute("d", d);
+                    el.setAttribute("fill", color);
+                    el.setAttribute("class", "segment");
+                    el.onclick = () => recordHit(val * mult, val);
+                    g.appendChild(el);
+                };
+                const isEven = i % 2 === 0;
+                const cB = isEven ? "#000" : "#ddd";
+                const cA = isEven ? "#27ae60" : "#e74c3c";
+                path(170, 195, 2, cA); path(110, 170, 1, cB); path(90, 110, 3, cA); path(15, 90, 1, cB);
+            });
+        }
+
+        window.onload = draw;
+    </script>
+</body>
+</html>
